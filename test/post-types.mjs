@@ -6,6 +6,7 @@ import { reporter } from "../lib/assert.mjs";
 import { portIsFree, startIndiekit } from "../lib/indiekit.mjs";
 import {
   hasScript,
+  isObservable,
   loadTargetEnv,
   runScript,
   spawnScript,
@@ -51,10 +52,15 @@ if (hasScript("serve")) {
   }
 }
 
+const GIF = Buffer.from(
+    "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+    "base64",
+  );
+
 let kit;
 let siteServer;
 let mediaUrl;
-let mediaBefore; // a same-named file already in the tree is not ours to delete
+let gifsBefore; // gifs already in the tree: only one that appears after the upload is ours
 let interrupted = false;
 let fatal;
 
@@ -72,18 +78,17 @@ const stopEverything = async () => {
   await kit?.stop();
 };
 
-/** Find a file by exact name under `dir`, skipping dependency and git folders. */
-const findFile = async (dir, name) => {
+/** Every `.gif` under `dir`, skipping dependency and git folders. */
+const listGifs = async (dir) => {
+  const out = [];
   for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
     if (entry.name === "node_modules" || entry.name === ".git") continue;
     const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      const found = await findFile(file, name);
-      if (found) return found;
-    } else if (entry.name === name) {
-      return file;
-    }
+    if (entry.isDirectory()) out.push(...(await listGifs(file)));
+    else if (entry.name.endsWith(".gif")) out.push(file);
   }
+
+  return out;
 };
 
 // Everything this run published must not outlive it. A file-system store
@@ -99,10 +104,16 @@ const removeOwnFiles = async () => {
       await fs.rm(path.join(root, file.path), { force: true });
     }
 
-    if (mediaUrl) {
+    if (mediaUrl && gifsBefore) {
+      const before = new Set(gifsBefore);
       const name = path.basename(new URL(mediaUrl, SITE).pathname);
-      const media = await findFile(root, name).catch(() => undefined);
-      if (media && media !== mediaBefore) await fs.rm(media, { force: true });
+      for (const file of await listGifs(root)) {
+        // New since the upload and carrying the server's name. Not compared by
+        // bytes: Indiekit re-encodes uploaded images, so they differ from ours.
+        if (!before.has(file) && path.basename(file) === name) {
+          await fs.rm(file, { force: true });
+        }
+      }
     }
   } catch (error) {
     console.error(`could not remove this run's files: ${error.message}`);
@@ -110,7 +121,9 @@ const removeOwnFiles = async () => {
 };
 
 /** All of teardown, each part running whether or not the one before threw. */
-const teardown = async () => {
+let tornDown;
+const teardown = () => (tornDown ??= runTeardown());
+const runTeardown = async () => {
   // Read what landed before the server goes: a stopped stub holds nothing.
   await removeOwnFiles();
   try {
@@ -200,15 +213,12 @@ try {
   // Upload a 1×1 GIF first, so the photo post can reference an image that
   // really exists on this site. A photo post against an off-site URL proves
   // only that a string was copied into an attribute.
-  const gif = Buffer.from(
-    "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
-    "base64",
-  );
+
   if ((await storeKind()) === "file-system") {
-    mediaBefore = await findFile(await storeDirectory(), "pixel.gif");
+    gifsBefore = await listGifs(await storeDirectory());
   }
 
-  const uploaded = await kit.upload(gif, "pixel.gif", "image/gif");
+  const uploaded = await kit.upload(GIF, "pixel.gif", "image/gif");
   mediaUrl = uploaded.headers.get("location");
   if (!mediaUrl) {
     throw new Error(
@@ -246,8 +256,7 @@ try {
     if (
       kind === "file-system" &&
       declaredPath &&
-      (path.dirname(declaredPath) === "." ||
-        path.dirname(declaredPath).split("/")[0].includes("{"))
+      !(await isObservable(declaredPath))
     ) {
       skip(
         type,

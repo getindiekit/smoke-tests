@@ -22,6 +22,11 @@ const describeTarget = (dir) =>
            store: await t.storeKind(),
            storeDir: await t.storeDirectory(),
            watched: await t.storeDirectories().catch((error) => error.message),
+           observes: Object.fromEntries(await Promise.all(
+             Object.entries(config.publication?.postTypes || {}).map(
+               async ([name, type]) => [name, await t.isObservable(type.post.path)],
+             ),
+           )),
            build: t.hasScript("build"),
            serve: t.hasScript("serve"),
            plugins: config.plugins,
@@ -185,4 +190,17 @@ test("post types that all write to the root say there is no safe location", () =
 
   assert.match(watched, /all write to its root/);
   assert.doesNotMatch(watched, /declares no publication\.postTypes/);
+});
+
+test("a root-level post path is observable when the store is a subfolder", () => {
+  const { observes } = describeStub({ directory: "content", paths: ["{slug}.md"] });
+  assert.deepEqual(observes, { type0: true });
+});
+
+test("a root-level post path is not observable when the store is the repository root", () => {
+  const { observes } = describeStub({
+    directory: "./",
+    paths: ["{slug}.md", "{slug}/index.md", "notes/{slug}.md"],
+  });
+  assert.deepEqual(observes, { type0: false, type1: false, type2: true });
 });
