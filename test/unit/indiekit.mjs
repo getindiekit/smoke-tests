@@ -4,7 +4,9 @@ import net from "node:net";
 import process from "node:process";
 import { test } from "node:test";
 
-import { childEnv } from "../../lib/indiekit.mjs";
+import http from "node:http";
+
+import { childEnv, waitForReady } from "../../lib/indiekit.mjs";
 
 const WORKSPACE = "/home/rmdes/indiekit";
 
@@ -158,4 +160,49 @@ test("defaults fill what is absent or empty", () => {
   const env = childEnv({ MASTODON_URL: "" }, { secret: "s" });
   assert.equal(env.MASTODON_URL, "https://mastodon.invalid");
   assert.equal(env.GITHUB_BRANCH, "main");
+});
+
+/** Run `fn` against a local server on a free port, always closing it. */
+const withServer = async (handler, fn) => {
+  const server = http.createServer(handler);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    return await fn(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+};
+
+const alive = () => true;
+
+test("something that answers but is not Indiekit is not ready", async () => {
+  await withServer(
+    (request, response) => response.writeHead(404).end(),
+    (url) =>
+      assert.rejects(
+        waitForReady(url, { isAlive: alive, timeoutMs: 600 }),
+        /never answered/,
+      ),
+  );
+});
+
+test("a server serving the manifest is ready", async () => {
+  await withServer(
+    (request, response) =>
+      response.writeHead(request.url === "/app.webmanifest" ? 200 : 404).end(),
+    (url) => waitForReady(url, { isAlive: alive, timeoutMs: 5000 }),
+  );
+});
+
+test("a dead server fails at once rather than at the timeout", async () => {
+  const started = Date.now();
+  await assert.rejects(
+    waitForReady("http://127.0.0.1:9", {
+      isAlive: () => "Indiekit exited (1)",
+      timeoutMs: 30_000,
+    }),
+    /Indiekit exited \(1\)/,
+  );
+  assert.ok(Date.now() - started < 2000);
 });
