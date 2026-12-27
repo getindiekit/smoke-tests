@@ -227,3 +227,21 @@ test("every credential an installed syndicator declares is blanked", () => {
   assert.ok(declared.length > 0, "found no declared credentials to compare");
   for (const name of declared) assert.ok(CREDENTIALS.includes(name), name);
 });
+
+// An independent statement of what must be blanked, so a name going missing
+// from CREDENTIALS fails here instead of shrinking the tests that iterate it.
+// The four come from the `get environment()` declarations of syndicator-mastodon,
+// syndicator-bluesky and syndicator-internet-archive in getindiekit/indiekit.
+// Only the Mastodon one is pinned by the derived test above, because it is the
+// only syndicator installed under any of the four targets. Containment, not
+// equality: adding a credential must not fail this.
+test("the known syndicator credentials are all on the blanked list", () => {
+  for (const name of [
+    "MASTODON_ACCESS_TOKEN",
+    "BLUESKY_PASSWORD",
+    "INTERNET_ARCHIVE_ACCESS_KEY",
+    "INTERNET_ARCHIVE_SECRET_KEY",
+  ]) {
+    assert.ok(CREDENTIALS.includes(name), `${name} is not blanked`);
+  }
+});
