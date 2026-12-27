@@ -76,7 +76,10 @@ test("a target without a package.json says which directory it looked in", () => 
 test("the store directory is the one the target configures, resolved", () => {
   const eleventy = describeTarget(`${WORKSPACE}/indiekit-eleventy-starter`);
   // The starter declares `"@indiekit/store-file-system": { directory: "./content" }`.
-  assert.equal(eleventy.storeDir, `${WORKSPACE}/indiekit-eleventy-starter/content`);
+  assert.equal(
+    eleventy.storeDir,
+    `${WORKSPACE}/indiekit-eleventy-starter/content`,
+  );
 });
 
 /* The jekyll starter's own hand-written guard watched exactly these six
@@ -88,14 +91,9 @@ test("the watched directories derive the list the jekyll guard hardcoded", () =>
 
   assert.deepEqual(
     [...jekyll.watched].sort(),
-    [
-      "_articles",
-      "_bookmarks",
-      "_likes",
-      "_notes",
-      "_photos",
-      "_replies",
-    ].map((dir) => `${root}/${dir}`),
+    ["_articles", "_bookmarks", "_likes", "_notes", "_photos", "_replies"].map(
+      (dir) => `${root}/${dir}`,
+    ),
   );
 });
 
@@ -167,10 +165,7 @@ test("a templated directory yields its static prefix, never a brace", () => {
     paths: ["articles/{yyyy}/{MM}/{dd}/{slug}.md", "_posts/{yyyy}-{slug}.md"],
   });
 
-  assert.deepEqual(
-    [...watched].sort(),
-    [`${dir}/_posts`, `${dir}/articles`],
-  );
+  assert.deepEqual([...watched].sort(), [`${dir}/_posts`, `${dir}/articles`]);
 });
 
 test("a root-level post type does not put the target root in the list", () => {
@@ -193,7 +188,10 @@ test("post types that all write to the root say there is no safe location", () =
 });
 
 test("a root-level post path is observable when the store is a subfolder", () => {
-  const { observes } = describeStub({ directory: "content", paths: ["{slug}.md"] });
+  const { observes } = describeStub({
+    directory: "content",
+    paths: ["{slug}.md"],
+  });
   assert.deepEqual(observes, { type0: true });
 });
 

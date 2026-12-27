@@ -53,9 +53,9 @@ if (hasScript("serve")) {
 }
 
 const GIF = Buffer.from(
-    "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
-    "base64",
-  );
+  "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+  "base64",
+);
 
 let kit;
 let siteServer;
@@ -230,7 +230,9 @@ try {
   const config = await kit.query("config");
   const advertised = (config["post-types"] || []).map((type) => type.type);
   if (advertised.length === 0) {
-    throw new Error("q=config advertised no post types; there is nothing to test.");
+    throw new Error(
+      "q=config advertised no post types; there is nothing to test.",
+    );
   }
 
   console.log(`q=config advertises: ${advertised.join(", ")}\n`);
@@ -302,14 +304,18 @@ posts. Stopping rather than touching an instance we do not own.`;
 
     for (const [type, url, recipe] of published) {
       if (!builds) {
-        skip(`${type} page`, "this target has no build script, so there is no page to fetch");
+        skip(
+          `${type} page`,
+          "this target has no build script, so there is no page to fetch",
+        );
         continue;
       }
 
       await guarded(`${type} page`, async () => {
         if (!url) throw new Error("publishing returned no Location header");
         const response = await fetch(url, { redirect: "follow" });
-        if (response.status !== 200) throw new Error(`${response.status} ${url}`);
+        if (response.status !== 200)
+          throw new Error(`${response.status} ${url}`);
 
         // An HTML error page also returns 200, so status alone proves nothing.
         if (recipe.media) {
@@ -332,7 +338,8 @@ posts. Stopping rather than touching an instance we do not own.`;
             .filter((banned) => html.includes(banned))
             .map((banned) => `contains ${banned}`),
         ];
-        if (problems.length > 0) throw new Error(`${url} ${problems.join("; ")}`);
+        if (problems.length > 0)
+          throw new Error(`${url} ${problems.join("; ")}`);
 
         check(`${type} page`, true, url);
       });

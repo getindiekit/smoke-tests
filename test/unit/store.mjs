@@ -5,9 +5,14 @@ import path from "node:path";
 import { after, test } from "node:test";
 
 import { captureFileSystemStore } from "../../lib/store/file-system.mjs";
-import { captureGithubStore, startGithubStub } from "../../lib/store/github.mjs";
+import {
+  captureGithubStore,
+  startGithubStub,
+} from "../../lib/store/github.mjs";
 
-const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "smoke-store-"));
+const temporaryDirectory = fs.mkdtempSync(
+  path.join(os.tmpdir(), "smoke-store-"),
+);
 
 const notes = path.join(temporaryDirectory, "notes");
 
@@ -22,7 +27,10 @@ const withStub = async (body) => {
 };
 
 test("the file-system observer reports nothing before anything is written", () => {
-  const landed = captureFileSystemStore([temporaryDirectory], temporaryDirectory);
+  const landed = captureFileSystemStore(
+    [temporaryDirectory],
+    temporaryDirectory,
+  );
   assert.deepEqual(landed(), []);
 });
 
@@ -46,7 +54,10 @@ test("the file-system observer ignores files that are not markdown", () => {
 });
 
 test("the file-system observer on a directory that does not exist reports nothing", () => {
-  const landed = captureFileSystemStore([path.join(temporaryDirectory, "absent")], temporaryDirectory);
+  const landed = captureFileSystemStore(
+    [path.join(temporaryDirectory, "absent")],
+    temporaryDirectory,
+  );
   assert.deepEqual(landed(), []);
 });
 

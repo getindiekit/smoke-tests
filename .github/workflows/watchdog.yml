@@ -1,0 +1,91 @@
+name: watchdog
+
+on:
+  push:
+  pull_request:
+  schedule:
+    # Weekly. The point of a scheduled run is that a change in a published
+    # `@indiekit/*` package fails here, rather than the first time somebody
+    # clones one of these repositories and finds it does not work.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - example-config
+          - eleventy-starter
+          - hugo-starter
+          - jekyll-starter
+    env:
+      TARGET_DIR: target
+      SECRET: ci-secret-not-used-outside-this-job
+      PUBLICATION_URL: http://localhost:8080
+      # Deleting a post needs the posts collection, so a database is required.
+      MONGO_URL: mongodb://localhost:27017/smoke
+      # Placeholders. `overrides/github.config.mjs` points the content store at
+      # the in-memory stub, so nothing reaches api.github.com and no repository
+      # is written to. No secrets are needed, which also means this workflow
+      # runs on pull requests from forks.
+      GITHUB_USER: example-user
+      GITHUB_REPO: example-repo
+      GITHUB_BRANCH: main
+      GITHUB_TOKEN: stub-token-not-real
+      MASTODON_URL: https://mastodon.example
+      MASTODON_USER: "@example"
+      MASTODON_ACCESS_TOKEN: stub-token-not-real
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check out ${{ matrix.target }}
+        uses: actions/checkout@v5
+        with:
+          repository: getindiekit/${{ matrix.target }}
+          path: target
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Set up Ruby
+        if: matrix.target == 'jekyll-starter'
+        uses: ruby/setup-ruby@v1
+        with:
+          working-directory: target
+          bundler-cache: true
+
+      - name: Set up Hugo
+        if: matrix.target == 'hugo-starter'
+        uses: peaceiris/actions-hugo@v3
+        with:
+          hugo-version: latest
+
+      - name: Start MongoDB
+        uses: supercharge/mongodb-github-action@1.12.1
+        with:
+          mongodb-version: 8
+
+      - run: npm ci
+
+      # `npm ci` installs exactly what the target's lockfile pins, so a
+      # scheduled run using it would re-test the same versions for ever. A
+      # scheduled or dispatched run resolves the `^1.0.0-beta` ranges instead —
+      # what a new clone actually gets — so a change in a published package
+      # shows up here.
+      - name: Install the target's dependencies
+        working-directory: target
+        run: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'npm install --no-audit' || 'npm ci' }}
+
+      # The suite starts and stops Indiekit and the site server itself, so
+      # there is nothing to background across steps and no instance for it to
+      # publish into by mistake.
+      - run: npm run smoke
+      - run: npm run post-types
+
+      - name: Unit tests
+        run: npm test
