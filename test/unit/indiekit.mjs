@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import process from "node:process";
 import { test } from "node:test";
 
-import http from "node:http";
-
-import { childEnv, waitForReady } from "../../lib/indiekit.mjs";
+import { CREDENTIALS, childEnv, waitForReady } from "../../lib/indiekit.mjs";
 
 const WORKSPACE = "/home/rmdes/indiekit";
 
@@ -90,7 +90,10 @@ test("a file-system target starts and advertises its post types", async () => {
     postTypes,
   );
   assert.ok(types.includes("note"), `post types were: ${types.join(", ")}`);
-  assert.ok(types.length >= 6, `expected at least 6 types, got ${types.length}`);
+  assert.ok(
+    types.length >= 6,
+    `expected at least 6 types, got ${types.length}`,
+  );
 });
 
 test("a GitHub target starts against the stub and advertises its post types", async () => {
@@ -147,12 +150,15 @@ test("it refuses to start when Indiekit and the stub share a port", () => {
   );
 });
 
-test("an ambient Mastodon token never reaches the child, a URL does", () => {
+test("no ambient syndicator credential reaches the child, a URL does", () => {
+  const ambient = Object.fromEntries(
+    CREDENTIALS.map((name) => [name, "real-looking-value"]),
+  );
   const env = childEnv(
-    { MASTODON_ACCESS_TOKEN: "real-token", MASTODON_URL: "https://real.example" },
+    { ...ambient, MASTODON_URL: "https://real.example" },
     { secret: "s" },
   );
-  assert.equal(env.MASTODON_ACCESS_TOKEN, "");
+  for (const name of CREDENTIALS) assert.equal(env[name], "", name);
   assert.equal(env.MASTODON_URL, "https://real.example");
 });
 
@@ -178,7 +184,7 @@ const alive = () => true;
 
 test("something that answers but is not Indiekit is not ready", async () => {
   await withServer(
-    (request, response) => response.writeHead(404).end(),
+    (_request, response) => response.writeHead(404).end(),
     (url) =>
       assert.rejects(
         waitForReady(url, { isAlive: alive, timeoutMs: 600 }),
@@ -205,4 +211,19 @@ test("a dead server fails at once rather than at the timeout", async () => {
     /Indiekit exited \(1\)/,
   );
   assert.ok(Date.now() - started < 2000);
+});
+
+test("every credential an installed syndicator declares is blanked", () => {
+  const scope = `${WORKSPACE}/example-config/node_modules/@indiekit`;
+  const declared = readdirSync(scope)
+    .filter((name) => name.startsWith("syndicator-"))
+    .flatMap((name) => {
+      const source = readFileSync(`${scope}/${name}/index.js`, "utf8");
+      const body = source.match(
+        /get environment\(\)\s*{\s*return\s*\[([^\]]*)\]/,
+      );
+      return body ? [...body[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]) : [];
+    });
+  assert.ok(declared.length > 0, "found no declared credentials to compare");
+  for (const name of declared) assert.ok(CREDENTIALS.includes(name), name);
 });
