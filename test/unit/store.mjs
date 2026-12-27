@@ -22,7 +22,7 @@ const withStub = async (body) => {
 };
 
 test("the file-system observer reports nothing before anything is written", () => {
-  const landed = captureFileSystemStore([temporaryDirectory]);
+  const landed = captureFileSystemStore([temporaryDirectory], temporaryDirectory);
   assert.deepEqual(landed(), []);
 });
 
@@ -30,23 +30,23 @@ test("the file-system observer reports a new file with its content", () => {
   fs.mkdirSync(notes, { recursive: true });
   fs.writeFileSync(path.join(notes, "old.md"), "old");
 
-  const landed = captureFileSystemStore([notes]);
+  const landed = captureFileSystemStore([notes], temporaryDirectory);
   fs.writeFileSync(path.join(notes, "new.md"), "MARKER_x");
 
   const files = landed();
   assert.equal(files.length, 1);
-  assert.match(files[0].path, /notes\/new\.md$/);
+  assert.equal(files[0].path, "notes/new.md");
   assert.equal(files[0].content, "MARKER_x");
 });
 
 test("the file-system observer ignores files that are not markdown", () => {
-  const landed = captureFileSystemStore([notes]);
+  const landed = captureFileSystemStore([notes], temporaryDirectory);
   fs.writeFileSync(path.join(notes, "image.jpg"), "x");
   assert.deepEqual(landed(), []);
 });
 
 test("the file-system observer on a directory that does not exist reports nothing", () => {
-  const landed = captureFileSystemStore([path.join(temporaryDirectory, "absent")]);
+  const landed = captureFileSystemStore([path.join(temporaryDirectory, "absent")], temporaryDirectory);
   assert.deepEqual(landed(), []);
 });
 
@@ -58,7 +58,7 @@ test("the file-system observer ignores a new file outside the watched directorie
   const unwatched = path.join(temporaryDirectory, "node_modules", "pkg");
   fs.mkdirSync(unwatched, { recursive: true });
 
-  const landed = captureFileSystemStore([notes]);
+  const landed = captureFileSystemStore([notes], temporaryDirectory);
   fs.writeFileSync(path.join(unwatched, "README.md"), "not a post");
 
   assert.deepEqual(landed(), []);
@@ -68,12 +68,35 @@ test("the file-system observer watches every directory it is given", () => {
   const articles = path.join(temporaryDirectory, "articles");
   fs.mkdirSync(articles, { recursive: true });
 
-  const landed = captureFileSystemStore([notes, articles]);
+  const landed = captureFileSystemStore([notes, articles], temporaryDirectory);
   fs.writeFileSync(path.join(articles, "second.md"), "MARKER_y");
 
   const files = landed();
   assert.equal(files.length, 1);
-  assert.match(files[0].path, /articles\/second\.md$/);
+  assert.equal(files[0].path, "articles/second.md");
+});
+
+test("the file-system observer reports store-relative paths, like the GitHub observer", () => {
+  const landed = captureFileSystemStore([notes], temporaryDirectory);
+  fs.writeFileSync(path.join(notes, "rel.md"), "x");
+
+  const [file] = landed();
+  assert.ok(!file.path.startsWith(temporaryDirectory), file.path);
+  assert.ok(!file.path.startsWith(path.sep), file.path);
+  assert.ok(!path.isAbsolute(file.path), file.path);
+});
+
+test("the file-system observer reports a file once when watched directories overlap", () => {
+  const nested = path.join(notes, "nested");
+  fs.mkdirSync(nested, { recursive: true });
+
+  const landed = captureFileSystemStore([notes, nested], temporaryDirectory);
+  fs.writeFileSync(path.join(nested, "once.md"), "x");
+
+  assert.deepEqual(
+    landed().map((file) => file.path),
+    ["notes/nested/once.md"],
+  );
 });
 
 test("the GitHub observer reports a PUT as a landed file, decoded", () =>
