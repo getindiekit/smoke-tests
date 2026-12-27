@@ -100,7 +100,7 @@ test("poll keeps retrying through connection errors until the deadline", async (
 test("poll recovers when a listener appears after connections were refused", async () => {
   const port = await freePort();
   let server;
-  setTimeout(() => {
+  const timer = setTimeout(() => {
     server = createServer((request, response) => response.end()).listen(
       port,
       "127.0.0.1",
@@ -110,7 +110,8 @@ test("poll recovers when a listener appears after connections were refused", asy
     const response = await poll(`http://127.0.0.1:${port}/`, 200, 5000);
     assert.equal(response.status, 200);
   } finally {
-    server.close();
+    clearTimeout(timer);
+    server?.close();
   }
 });
 
