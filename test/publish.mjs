@@ -33,7 +33,15 @@ const builds = hasScript("build");
 // The site port is checked like the others: if something already serves it,
 // `serve` fails silently and the page assertions would hit a foreign server.
 if (hasScript("serve")) {
-  const sitePort = Number(new URL(SITE).port) || 80;
+  let url;
+  try {
+    url = new URL(SITE);
+  } catch {
+    console.error(`PUBLICATION_URL is not a valid URL: ${SITE}`);
+    process.exit(1);
+  }
+
+  const sitePort = Number(url.port) || (url.protocol === "https:" ? 443 : 80);
   if (!(await portIsFree(sitePort))) {
     console.error(
       `Port ${sitePort} is in use, and this suite needs it for the target's site server (${SITE}). Stop what is listening, or change PUBLICATION_URL.`,
@@ -42,18 +50,10 @@ if (hasScript("serve")) {
   }
 }
 
-const kit = await startIndiekit({
-  port: PORT,
-  stubPort: STUB_PORT,
-  me: SITE,
-  secret: SECRET,
-});
-
-/** A target that defines `build` generates a site; one that does not has
- * nothing to generate, and the assertions about a built page are skipped. */
-const build = () => builds && runScript("build");
-
+let kit;
 let siteServer;
+let stored;
+let interrupted = false;
 
 const stopEverything = async () => {
   // The group kill must never stop kit.stop() from running. ESRCH means the
@@ -67,7 +67,7 @@ const stopEverything = async () => {
     }
   }
 
-  await kit.stop();
+  await kit?.stop();
 };
 
 // Whatever this run published must not outlive it: a skipped, failed or
@@ -86,23 +86,56 @@ const removeOwnPost = async () => {
   }
 };
 
+/** All of teardown, each part running whether or not the one before threw. */
+const teardown = async () => {
+  try {
+    await stopEverything();
+  } catch (error) {
+    console.error(`could not stop everything: ${error.message}`);
+  }
+
+  await removeOwnPost();
+};
+
 // Ctrl-C and SIGTERM bypass `finally` and, without a handler, the `exit` hook
-// too; the detached site server would be orphaned. 128 + signal number.
+// too; the detached site server would be orphaned. Installed before Indiekit
+// starts so the startup window is covered, 128 + signal number. An
+// interrupted run stops its remaining steps and never reports a verdict.
 for (const [signal, code] of [
   ["SIGINT", 130],
   ["SIGTERM", 143],
 ]) {
   process.on(signal, () => {
-    stopEverything()
-      .then(removeOwnPost)
-      .catch((error) => console.error(error.message))
-      .finally(() => process.exit(code));
+    interrupted = true;
+    teardown().finally(() => process.exit(code));
   });
 }
 
+/** `step`, except that once interrupted it does nothing and reports nothing. */
+const guarded = (name, fn) =>
+  interrupted
+    ? undefined
+    : step(name, async () => {
+        try {
+          await fn();
+        } catch (error) {
+          if (!interrupted) throw error;
+        }
+      });
+
+kit = await startIndiekit({
+  port: PORT,
+  stubPort: STUB_PORT,
+  me: SITE,
+  secret: SECRET,
+});
+
+/** A target that defines `build` generates a site; one that does not has
+ * nothing to generate, and the assertions about a built page are skipped. */
+const build = () => builds && runScript("build");
+
 let created;
 let location;
-let stored;
 let postPath;
 
 // Everything opened above is released in the finally, so a thrown error
@@ -110,7 +143,7 @@ let postPath;
 try {
   if (hasScript("serve")) siteServer = spawnScript("serve");
 
-  await step("publish returns 202", async () => {
+  await guarded("publish returns 202", async () => {
     created = await kit.micropub({
       h: "entry",
       content: `${MARKER} smoke test`,
@@ -122,7 +155,7 @@ try {
     );
   });
 
-  await step("response carries a Location header", async () => {
+  await guarded("response carries a Location header", async () => {
     if (!created) throw new Error("no response from the publish request");
     location = created.headers.get("location");
     check(
@@ -134,7 +167,7 @@ try {
 
   // Everything below writes or deletes. If nothing landed, the write went to an
   // Indiekit this suite does not own, and it stops rather than touching it.
-  await step("the post landed in the store", async () => {
+  await guarded("the post landed in the store", async () => {
     stored = kit.landed();
     if (stored.length === 0) {
       console.error(
@@ -153,7 +186,7 @@ try {
     );
   });
 
-  await step("the stored file carries this run's marker", async () => {
+  await guarded("the stored file carries this run's marker", async () => {
     if (!stored?.length) throw new Error("nothing landed to read");
     check(
       "the stored file carries this run's marker",
@@ -162,7 +195,7 @@ try {
     );
   });
 
-  await step("the stored file is in the preset's collection", async () => {
+  await guarded("the stored file is in the preset's collection", async () => {
     if (!stored?.length) throw new Error("nothing landed to read");
     const config = await targetConfig();
     const collection = config.publication?.postTypes?.note?.post?.path;
@@ -182,20 +215,20 @@ try {
   });
 
   if (builds) {
-    await step("reported URL resolves to 200", async () => {
+    await guarded("reported URL resolves to 200", async () => {
       build();
       if (!location) throw new Error("no Location header to poll");
       const page = await poll(location, 200);
       check("reported URL resolves to 200", page.status === 200, location);
     });
 
-    await step("page body contains the marker", async () => {
+    await guarded("page body contains the marker", async () => {
       if (!location) throw new Error("no Location header to fetch");
       const html = await (await fetch(location, { redirect: "follow" })).text();
       check("page body contains the marker", html.includes(MARKER), MARKER);
     });
 
-    await step("index links the post", async () => {
+    await guarded("index links the post", async () => {
       if (!location) throw new Error("no Location header to check");
       postPath = new URL(location).pathname;
       const index = await (await fetch(`${SITE}/`)).text();
@@ -210,7 +243,7 @@ try {
     skip("index links the post", "no site to fetch");
   }
 
-  await step("q=config advertises post types", async () => {
+  await guarded("q=config advertises post types", async () => {
     const config = await kit.query("config");
     const types = (config["post-types"] || []).map((type) => type.type);
     check(
@@ -220,7 +253,7 @@ try {
     );
   });
 
-  await step("q=syndicate-to advertises the syndicators", async () => {
+  await guarded("q=syndicate-to advertises the syndicators", async () => {
     const config = await targetConfig();
     const hasSyndicator = (config.plugins || []).some(
       (name) => typeof name === "string" && name.includes("/syndicator-"),
@@ -240,7 +273,7 @@ try {
     );
   });
 
-  await step("deleting removes it from the store", async () => {
+  await guarded("deleting removes it from the store", async () => {
     // Decided from the environment, not from the response: Indiekit without a
     // database crashes rather than reporting it, so a failed delete cannot
     // tell "no database" from "delete is broken". CI always sets MONGO_URL.
@@ -269,8 +302,7 @@ try {
     check("deleting removes it from the store", true, postPath || location);
   });
 } finally {
-  await stopEverything();
-  await removeOwnPost();
+  await teardown();
 }
 
-done();
+if (!interrupted) done();
