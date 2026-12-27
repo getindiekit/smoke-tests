@@ -77,3 +77,56 @@ test("poll throws on timeout, naming the last status seen", async () => {
     server.close();
   }
 });
+
+const freePort = async () => {
+  const { server } = await serve(() => {});
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+};
+
+test("poll keeps retrying through connection errors until the deadline", async () => {
+  const url = `http://127.0.0.1:${await freePort()}/`;
+  const started = Date.now();
+  await assert.rejects(poll(url, 200, 600), (error) => {
+    assert.ok(error.message.includes(url));
+    assert.match(error.message, /never returned 200 \(last was /);
+    assert.match(error.message, /ECONNREFUSED|fetch failed/);
+    return true;
+  });
+  assert.ok(Date.now() - started >= 500);
+});
+
+test("poll recovers when a listener appears after connections were refused", async () => {
+  const port = await freePort();
+  let server;
+  setTimeout(() => {
+    server = createServer((request, response) => response.end()).listen(
+      port,
+      "127.0.0.1",
+    );
+  }, 300);
+  try {
+    const response = await poll(`http://127.0.0.1:${port}/`, 200, 5000);
+    assert.equal(response.status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test("done exits 1 when nothing was recorded", () => {
+  const lines = [];
+  let code;
+  const r = reporter({ log: (l) => lines.push(l), exit: (c) => (code = c) });
+  r.done();
+  assert.equal(code, 1);
+  assert.match(lines.join("\n"), /no assertions ran/);
+});
+
+test("done exits 0 when the run is entirely skips", () => {
+  let code;
+  const r = reporter({ log: () => {}, exit: (c) => (code = c) });
+  r.skip("photo", "no recipe");
+  r.done();
+  assert.equal(code, 0);
+});
