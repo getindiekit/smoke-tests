@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 
@@ -8,6 +9,7 @@ import {
   loadTargetEnv,
   runScript,
   spawnScript,
+  storeDirectory,
   targetConfig,
 } from "../lib/target.mjs";
 
@@ -186,6 +188,16 @@ try {
   });
 
   await step("deleting removes it from the store", async () => {
+    // Decided from the environment, not from the response: Indiekit without a
+    // database crashes rather than reporting it, so a failed delete cannot
+    // tell "no database" from "delete is broken". CI always sets MONGO_URL.
+    if (!process.env.MONGO_URL) {
+      return skip(
+        "deleting removes it from the store",
+        "MONGO_URL is not set, so there is no database to delete against; the post is removed by this suite instead",
+      );
+    }
+
     if (!location) throw new Error("no Location header to delete");
     const deleted = await kit.micropub({ action: "delete", url: location });
     // Report the delete response. Without this, "Indiekit refused the delete"
@@ -205,6 +217,19 @@ try {
   });
 } finally {
   await stopEverything();
+  // Whatever this run published must not outlive it: a skipped or failed
+  // delete would otherwise leave a post in the contributor's working tree.
+  // Only files carrying this run's marker are touched.
+  try {
+    const root = await storeDirectory();
+    for (const file of stored || []) {
+      if (file.content.includes(MARKER)) {
+        await fs.rm(path.join(root, file.path), { force: true });
+      }
+    }
+  } catch (error) {
+    console.error(`could not remove this run's post: ${error.message}`);
+  }
 }
 
 done();
