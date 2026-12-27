@@ -51,13 +51,6 @@ const inChild = (dir, port, stubPort, body) =>
           TARGET_DIR: dir,
           PUBLICATION_URL: "http://localhost:8080",
           SECRET: "unit-test-secret",
-          // What example-config reads from its environment. The Mastodon URL
-          // is never contacted: nothing here asks to syndicate.
-          GITHUB_USER: "smoke",
-          GITHUB_REPO: "smoke",
-          GITHUB_BRANCH: "main",
-          MASTODON_URL: "http://127.0.0.1:9",
-          MASTODON_USER: "smoke",
         },
         encoding: "utf8",
         timeout: 90_000,
@@ -67,7 +60,11 @@ const inChild = (dir, port, stubPort, body) =>
 
 const postTypes = `
   const config = await kit.query("config");
-  return { types: (config["post-types"] || []).map((t) => t.type) };`;
+  const syndicate = await kit.query("syndicate-to");
+  return {
+    types: (config["post-types"] || []).map((t) => t.type),
+    targets: (syndicate["syndicate-to"] || []).map((t) => t.uid),
+  };`;
 
 test("a file-system target starts and advertises its post types", async () => {
   const { types } = inChild(
@@ -81,13 +78,14 @@ test("a file-system target starts and advertises its post types", async () => {
 });
 
 test("a GitHub target starts against the stub and advertises its post types", async () => {
-  const { types } = inChild(
+  const { types, targets } = inChild(
     `${WORKSPACE}/example-config`,
     await freePort(),
     await freePort(),
     postTypes,
   );
   assert.ok(types.includes("note"), `post types were: ${types.join(", ")}`);
+  assert.deepEqual(targets, ["https://mastodon.invalid/@smoke-test-user"]);
 });
 
 test("a publish through the server lands in the store observer", async () => {
@@ -96,7 +94,6 @@ test("a publish through the server lands in the store observer", async () => {
     await freePort(),
     await freePort(),
     `const response = await kit.micropub({ h: "entry", content: "smoke landed" });
-     await new Promise((r) => setTimeout(r, 2000));
      return {
        status: response.status,
        location: response.headers.get("location"),
