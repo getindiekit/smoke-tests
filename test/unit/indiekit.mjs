@@ -4,18 +4,29 @@ import net from "node:net";
 import process from "node:process";
 import { test } from "node:test";
 
+import { childEnv } from "../../lib/indiekit.mjs";
+
 const WORKSPACE = "/home/rmdes/indiekit";
 
-/** A port the OS says is free right now. */
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address();
-      probe.close(() => resolve(port));
+const handedOut = new Set();
+
+/** A port the OS says is free right now, never one already handed out. */
+const freePort = async () => {
+  for (;;) {
+    const port = await new Promise((resolve, reject) => {
+      const probe = net.createServer();
+      probe.once("error", reject);
+      probe.listen(0, "127.0.0.1", () => {
+        const { port } = probe.address();
+        probe.close(() => resolve(port));
+      });
     });
-  });
+    if (!handedOut.has(port)) {
+      handedOut.add(port);
+      return port;
+    }
+  }
+};
 
 /**
  * Run `body` in a child process with a started Indiekit as `kit`, print its
@@ -51,6 +62,9 @@ const inChild = (dir, port, stubPort, body) =>
           TARGET_DIR: dir,
           PUBLICATION_URL: "http://localhost:8080",
           SECRET: "unit-test-secret",
+          // Fixed, so assertions on them hold whatever the ambient values are.
+          MASTODON_URL: "https://mastodon.invalid",
+          MASTODON_USER: "smoke-test-user",
         },
         encoding: "utf8",
         timeout: 90_000,
@@ -122,4 +136,26 @@ test("it refuses to start when its port is taken", async () => {
   } finally {
     taken.close();
   }
+});
+
+test("it refuses to start when Indiekit and the stub share a port", () => {
+  assert.throws(
+    () => inChild(`${WORKSPACE}/example-config`, 3399, 3399, "return {};"),
+    (error) => /both given port 3399/.test(error.stderr),
+  );
+});
+
+test("an ambient Mastodon token never reaches the child, a URL does", () => {
+  const env = childEnv(
+    { MASTODON_ACCESS_TOKEN: "real-token", MASTODON_URL: "https://real.example" },
+    { secret: "s" },
+  );
+  assert.equal(env.MASTODON_ACCESS_TOKEN, "");
+  assert.equal(env.MASTODON_URL, "https://real.example");
+});
+
+test("defaults fill what is absent or empty", () => {
+  const env = childEnv({ MASTODON_URL: "" }, { secret: "s" });
+  assert.equal(env.MASTODON_URL, "https://mastodon.invalid");
+  assert.equal(env.GITHUB_BRANCH, "main");
 });
