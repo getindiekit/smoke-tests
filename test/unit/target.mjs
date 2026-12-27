@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import process from "node:process";
@@ -60,7 +63,8 @@ test("every starter declares the same store and the same scripts", () => {
 test("a target without a package.json says which directory it looked in", () => {
   assert.throws(
     () => describeTarget("/home/rmdes/indiekit/indiekit-quickstart"),
-    /Is TARGET_DIR right\?|No package.json/,
+    // The child's stderr is the error message, so match the whole sentence.
+    /Error: No package\.json in \/home\/rmdes\/indiekit\/indiekit-quickstart\. Is TARGET_DIR right\?/,
   );
 });
 
@@ -113,4 +117,72 @@ test("a target that declares no post types of its own says so", () => {
   // so no file-system location is derivable. It uses store-github, so nothing
   // calls this in anger — but it must say so rather than watch nothing.
   assert.match(example.watched, /declares no publication\.postTypes/);
+});
+
+test("the eleventy starter watches collection folders under its content store", () => {
+  const root = `${WORKSPACE}/indiekit-eleventy-starter`;
+  const { watched } = describeTarget(root);
+
+  assert.deepEqual(
+    [...watched].sort(),
+    ["articles", "bookmarks", "likes", "notes", "photos", "replies"].map(
+      (dir) => `${root}/content/${dir}`,
+    ),
+  );
+});
+
+/** Describe a throwaway target whose post types and store directory we choose. */
+const describeStub = ({ directory, paths }) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smoke-target-"));
+  try {
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ type: "module" }),
+    );
+    const postTypes = Object.fromEntries(
+      paths.map((p, i) => [`type${i}`, { post: { path: p } }]),
+    );
+    fs.writeFileSync(
+      path.join(dir, "indiekit.config.js"),
+      `export default ${JSON.stringify({
+        plugins: ["@indiekit/store-file-system"],
+        "@indiekit/store-file-system": { directory },
+        publication: { postTypes },
+      })};`,
+    );
+    return { dir: fs.realpathSync(dir), ...describeTarget(dir) };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+test("a templated directory yields its static prefix, never a brace", () => {
+  const { dir, watched } = describeStub({
+    directory: "./",
+    paths: ["articles/{yyyy}/{MM}/{dd}/{slug}.md", "_posts/{yyyy}-{slug}.md"],
+  });
+
+  assert.deepEqual(
+    [...watched].sort(),
+    [`${dir}/_posts`, `${dir}/articles`],
+  );
+});
+
+test("a root-level post type does not put the target root in the list", () => {
+  const { dir, watched } = describeStub({
+    directory: "./",
+    paths: ["{slug}.md", "{slug}/index.md", "notes/{slug}.md"],
+  });
+
+  assert.deepEqual(watched, [`${dir}/notes`]);
+});
+
+test("post types that all write to the root say there is no safe location", () => {
+  const { watched } = describeStub({
+    directory: "./",
+    paths: ["{slug}.md", "{slug}/index.md"],
+  });
+
+  assert.match(watched, /all write to its root/);
+  assert.doesNotMatch(watched, /declares no publication\.postTypes/);
 });
