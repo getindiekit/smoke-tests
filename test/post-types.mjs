@@ -5,13 +5,13 @@ import process from "node:process";
 import { reporter } from "../lib/assert.mjs";
 import { portIsFree, startIndiekit } from "../lib/indiekit.mjs";
 import {
-  TARGET,
   hasScript,
   loadTargetEnv,
   runScript,
   spawnScript,
   storeDirectory,
   storeKind,
+  targetConfig,
 } from "../lib/target.mjs";
 
 loadTargetEnv();
@@ -225,6 +225,10 @@ try {
 
   console.log(`q=config advertises: ${advertised.join(", ")}\n`);
 
+  const kind = await storeKind();
+  const declared = (await targetConfig()).publication?.postTypes || {};
+  // The upload already landed (GitHub stub); it is not any post type's file.
+  const seen = new Set(kit.landed().map((file) => file.path));
   const published = [];
   for (const type of advertised) {
     const recipe = RECIPES[type];
@@ -233,17 +237,48 @@ try {
       continue;
     }
 
+    // The file-system observer watches only the static folders of each
+    // declared post.path. A type whose path starts with a placeholder or sits
+    // in the store root (`{slug}.md`) writes where it cannot look, and what it
+    // wrote could not be cleaned up either. Unobservable, not broken: skip,
+    // without publishing. A GitHub store is observed whole, so this never applies.
+    const declaredPath = declared[type]?.post?.path;
+    if (
+      kind === "file-system" &&
+      declaredPath &&
+      (path.dirname(declaredPath) === "." ||
+        path.dirname(declaredPath).split("/")[0].includes("{"))
+    ) {
+      skip(
+        type,
+        `its post.path (${declaredPath}) is in the store root, which the file-system observer cannot watch without walking node_modules, so a write could not be seen or cleaned up`,
+      );
+      continue;
+    }
+
     const response = await kit.micropub({ h: "entry", ...recipe.properties });
     const location = response.headers.get("location");
+    const fresh = kit.landed().filter((file) => !seen.has(file.path));
+    for (const file of fresh) seen.add(file.path);
 
-    // Every recipe writes into a watched collection, so each one must add a
+    // Every recipe writes into an observed collection, so each one must add a
     // file. If none did, the write went to an Indiekit this suite does not own.
-    if (location && kit.landed().length <= published.length) {
+    if (location && fresh.length === 0) {
       fatal = `Nothing new appeared in the content store after publishing a ${type}.
 That is not the Indiekit this target configures, and this suite writes
 posts. Stopping rather than touching an instance we do not own.`;
       break;
     }
+
+    // Established for every target, whatever its store: the observers return
+    // the same { path, content }, so this needs no branching.
+    check(
+      `${type} accepted and landed`,
+      response.status === 202 &&
+        Boolean(location) &&
+        fresh.some((file) => file.content.includes(recipe.wants[0])),
+      `${response.status} ${fresh.map((file) => file.path).join(", ") || "nothing landed"}`,
+    );
 
     published.push([type, location, recipe]);
   }
@@ -258,11 +293,11 @@ posts. Stopping rather than touching an instance we do not own.`;
 
     for (const [type, url, recipe] of published) {
       if (!builds) {
-        skip(type, "this target has no build script, so there is no page to fetch");
+        skip(`${type} page`, "this target has no build script, so there is no page to fetch");
         continue;
       }
 
-      await guarded(type, async () => {
+      await guarded(`${type} page`, async () => {
         if (!url) throw new Error("publishing returned no Location header");
         const response = await fetch(url, { redirect: "follow" });
         if (response.status !== 200) throw new Error(`${response.status} ${url}`);
@@ -276,7 +311,7 @@ posts. Stopping rather than touching an instance we do not own.`;
             );
           }
 
-          return check(type, true, url);
+          return check(`${type} page`, true, url);
         }
 
         const html = await response.text();
@@ -290,7 +325,7 @@ posts. Stopping rather than touching an instance we do not own.`;
         ];
         if (problems.length > 0) throw new Error(`${url} ${problems.join("; ")}`);
 
-        check(type, true, url);
+        check(`${type} page`, true, url);
       });
     }
   }
