@@ -3,7 +3,7 @@ import path from "node:path";
 import process from "node:process";
 
 import { poll, reporter } from "../lib/assert.mjs";
-import { startIndiekit } from "../lib/indiekit.mjs";
+import { portIsFree, startIndiekit } from "../lib/indiekit.mjs";
 import {
   hasScript,
   loadTargetEnv,
@@ -29,6 +29,19 @@ if (!SECRET) {
 const { check, step, skip, done } = reporter();
 
 const builds = hasScript("build");
+
+// The site port is checked like the others: if something already serves it,
+// `serve` fails silently and the page assertions would hit a foreign server.
+if (hasScript("serve")) {
+  const sitePort = Number(new URL(SITE).port) || 80;
+  if (!(await portIsFree(sitePort))) {
+    console.error(
+      `Port ${sitePort} is in use, and this suite needs it for the target's site server (${SITE}). Stop what is listening, or change PUBLICATION_URL.`,
+    );
+    process.exit(1);
+  }
+}
+
 const kit = await startIndiekit({
   port: PORT,
   stubPort: STUB_PORT,
@@ -43,9 +56,49 @@ const build = () => builds && runScript("build");
 let siteServer;
 
 const stopEverything = async () => {
-  if (siteServer) process.kill(-siteServer.pid);
+  // The group kill must never stop kit.stop() from running. ESRCH means the
+  // server is already gone, which is fine and stays silent; anything else is
+  // a kill that genuinely failed, and is reported.
+  try {
+    if (siteServer?.pid) process.kill(-siteServer.pid);
+  } catch (error) {
+    if (error.code !== "ESRCH") {
+      console.error(`could not stop the site server: ${error.message}`);
+    }
+  }
+
   await kit.stop();
 };
+
+// Whatever this run published must not outlive it: a skipped, failed or
+// interrupted run would otherwise leave a post in the contributor's working
+// tree. Only files carrying this run's marker are touched.
+const removeOwnPost = async () => {
+  try {
+    const root = await storeDirectory();
+    for (const file of stored || []) {
+      if (file.content.includes(MARKER)) {
+        await fs.rm(path.join(root, file.path), { force: true });
+      }
+    }
+  } catch (error) {
+    console.error(`could not remove this run's post: ${error.message}`);
+  }
+};
+
+// Ctrl-C and SIGTERM bypass `finally` and, without a handler, the `exit` hook
+// too; the detached site server would be orphaned. 128 + signal number.
+for (const [signal, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+]) {
+  process.on(signal, () => {
+    stopEverything()
+      .then(removeOwnPost)
+      .catch((error) => console.error(error.message))
+      .finally(() => process.exit(code));
+  });
+}
 
 let created;
 let location;
@@ -217,19 +270,7 @@ try {
   });
 } finally {
   await stopEverything();
-  // Whatever this run published must not outlive it: a skipped or failed
-  // delete would otherwise leave a post in the contributor's working tree.
-  // Only files carrying this run's marker are touched.
-  try {
-    const root = await storeDirectory();
-    for (const file of stored || []) {
-      if (file.content.includes(MARKER)) {
-        await fs.rm(path.join(root, file.path), { force: true });
-      }
-    }
-  } catch (error) {
-    console.error(`could not remove this run's post: ${error.message}`);
-  }
+  await removeOwnPost();
 }
 
 done();
