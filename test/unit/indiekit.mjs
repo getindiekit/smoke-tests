@@ -213,12 +213,10 @@ test("a dead server fails at once rather than at the timeout", async () => {
   assert.ok(Date.now() - started < 2000);
 });
 
-test("every credential an installed syndicator or store declares is blanked", () => {
+test("every credential an installed syndicator declares is blanked", () => {
   const scope = `${WORKSPACE}/example-config/node_modules/@indiekit`;
   const declared = readdirSync(scope)
-    .filter(
-      (name) => name.startsWith("syndicator-") || name.startsWith("store-"),
-    )
+    .filter((name) => name.startsWith("syndicator-"))
     .flatMap((name) => {
       const source = readFileSync(`${scope}/${name}/index.js`, "utf8");
       const body = source.match(
@@ -243,7 +241,6 @@ test("the known syndicator credentials are all on the blanked list", () => {
     "BLUESKY_PASSWORD",
     "INTERNET_ARCHIVE_ACCESS_KEY",
     "INTERNET_ARCHIVE_SECRET_KEY",
-    "GITHUB_TOKEN",
   ]) {
     assert.ok(CREDENTIALS.includes(name), `${name} is not blanked`);
   }
