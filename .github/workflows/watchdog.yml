@@ -65,10 +65,7 @@ jobs:
           # The workflow's choice: the jekyll starter has no .ruby-version or
           # .tool-versions and its Gemfile only says ">= 3.1". If it gains
           # one, this input still wins over it; delete this line to use the file.
-          # 3.3, not 3.4: on 3.4 jekyll 4.4's liquid 4.0.4 needs `bigdecimal`,
-          # which 3.4 no longer bundles and the starter's Gemfile does not list,
-          # so `jekyll build` fails with LoadError.
-          ruby-version: "3.3"
+          ruby-version: "3.4"
           bundler-cache: true
 
       - name: Set up Hugo
