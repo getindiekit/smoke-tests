@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import process from "node:process";
 import { test } from "node:test";
 
 import { poll, reporter } from "../../lib/assert.mjs";
@@ -130,4 +134,49 @@ test("done exits 0 when the run is entirely skips", () => {
   r.skip("photo", "no recipe");
   r.done();
   assert.equal(code, 0);
+});
+
+const withSummaryEnv = (value, fn) => {
+  const before = process.env.GITHUB_STEP_SUMMARY;
+  if (value === undefined) delete process.env.GITHUB_STEP_SUMMARY;
+  else process.env.GITHUB_STEP_SUMMARY = value;
+  try {
+    fn();
+  } finally {
+    if (before === undefined) delete process.env.GITHUB_STEP_SUMMARY;
+    else process.env.GITHUB_STEP_SUMMARY = before;
+  }
+};
+
+const summaryReporter = (exit = () => {}) =>
+  reporter({
+    log: () => {},
+    exit,
+    summary: { target: "demo-starter", script: "smoke" },
+  });
+
+test("done appends one summary row when GITHUB_STEP_SUMMARY is set", () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "summary-")), "s.md");
+  withSummaryEnv(file, () => {
+    const r = summaryReporter();
+    r.check("a", true);
+    r.check("b", false);
+    r.skip("c", "why");
+    r.done();
+  });
+  assert.equal(
+    readFileSync(file, "utf8"),
+    "| demo-starter | smoke | FAIL | 1 | 1 | 1 |\n",
+  );
+});
+
+test("done writes nothing when GITHUB_STEP_SUMMARY is unset, and exits as before", () => {
+  const codes = [];
+  withSummaryEnv(undefined, () => {
+    const r = summaryReporter((code) => codes.push(code));
+    r.check("a", true);
+    r.done();
+  });
+  // An unguarded append to an undefined path would throw before exit.
+  assert.deepEqual(codes, [0]);
 });

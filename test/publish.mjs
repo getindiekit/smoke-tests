@@ -12,6 +12,7 @@ import {
   stopGroup,
   storeDirectory,
   storeKind,
+  targetName,
   targetConfig,
 } from "../lib/target.mjs";
 
@@ -28,7 +29,9 @@ if (!SECRET) {
   process.exit(1);
 }
 
-const { check, step, skip, done } = reporter();
+const { check, step, skip, done } = reporter({
+  summary: { target: targetName(), script: "smoke" },
+});
 
 const builds = hasScript("build");
 

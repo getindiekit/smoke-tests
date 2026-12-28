@@ -106,7 +106,20 @@ jobs:
       # So that a green run states which versions it proved.
       - name: Resolved versions
         working-directory: target
-        run: npm ls --depth=0 || true
+        run: |
+          npm ls --depth=0 || true
+          {
+            echo "### ${{ matrix.target }}"
+            echo
+            echo "Resolved versions:"
+            echo
+            echo '```'
+            npm ls --depth=0 2>/dev/null | grep '@indiekit/' || echo "(none listed)"
+            echo '```'
+            echo
+            echo "| target | script | result | passed | failed | skipped |"
+            echo "| --- | --- | --- | ---: | ---: | ---: |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # The suite starts and stops Indiekit and the site server itself, so
       # there is nothing to background across steps and no instance for it to

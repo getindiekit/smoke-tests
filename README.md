@@ -1,5 +1,7 @@
 # smoke-tests
 
+[![watchdog](https://github.com/getindiekit/smoke-tests/actions/workflows/watchdog.yml/badge.svg)](https://github.com/getindiekit/smoke-tests/actions/workflows/watchdog.yml)
+
 CI for Indiekit’s published examples: [example-config] and the [Eleventy], [Hugo] and
 [Jekyll] starters. It is not a template; don’t clone it to start a site.
 
@@ -13,10 +15,23 @@ against versions that do not move.
 
 ## What it checks
 
-- `npm run smoke` publishes a note, checks it reached the content store and, if the target
-  builds a site, the built page, then deletes it.
-- `npm run post-types` publishes one post of each type the running Indiekit advertises
-  (`q=config`).
+| Target           | Preset   | Store         | Site build | Syndicator | Local tallies: `smoke`, `post-types` |
+| ---------------- | -------- | ------------- | ---------- | ---------- | ------------------------------------ |
+| eleventy-starter | Eleventy | file system   | yes        | none       | 10/10 (1 skip), 13/13                |
+| hugo-starter     | Hugo     | file system   | yes        | none       | not recorded locally                 |
+| jekyll-starter   | Jekyll   | file system   | yes        | none       | not recorded locally                 |
+| example-config   | Jekyll   | GitHub (stub) | no         | Mastodon   | 7/7 (4 skips), 6/6 (7 skips)         |
+
+Each Actions run lists the resolved `@indiekit/*` versions and a pass, fail and skip count
+per entry point in its job summary.
+
+`npm run smoke` publishes a note and checks it reached the store and, where there is a
+site build, the built page and the index that links it. It checks that `q=config` and
+`q=syndicate-to` answer, and that deleting removes the post.
+
+`npm run post-types` publishes one post of each type `q=config` advertises that has a
+recipe (article, note, bookmark, like, reply, photo), plus an uploaded image, and checks
+each landed and, where there is a site build, was built.
 
 The target is read, not configured: its `indiekit.config.js` says which content store it
 uses (a GitHub store is redirected to an in-memory stub, so no repository is written to),
@@ -32,15 +47,6 @@ A skip is one of two kinds, and only the first is benign:
 
 Deleting needs a database, so without `MONGO_URL` that check is skipped; the workflow
 always sets it.
-
-Tallies from local runs:
-
-| Target           | `npm run smoke` | `npm run post-types` |
-| ---------------- | --------------- | -------------------- |
-| eleventy-starter | 10/10, 1 skip   | 13/13, 0 skips       |
-| example-config   | 7/7, 4 skips    | 6/6, 7 skips         |
-
-The Hugo and Jekyll starters run in the workflow; no tally is recorded here.
 
 ## Running it against one repository
 
