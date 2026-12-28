@@ -10,6 +10,7 @@ import {
   runScript,
   spawnScript,
   storeDirectory,
+  storeKind,
   targetConfig,
 } from "../lib/target.mjs";
 
@@ -75,6 +76,7 @@ const stopEverything = async () => {
 // tree. Only files carrying this run's marker are touched.
 const removeOwnPost = async () => {
   try {
+    if ((await storeKind()) !== "file-system") return;
     const root = await storeDirectory();
     for (const file of stored || []) {
       if (file.content.includes(MARKER)) {
@@ -87,7 +89,9 @@ const removeOwnPost = async () => {
 };
 
 /** All of teardown, each part running whether or not the one before threw. */
-const teardown = async () => {
+let tornDown;
+const teardown = () => (tornDown ??= runTeardown());
+const runTeardown = async () => {
   try {
     await stopEverything();
   } catch (error) {

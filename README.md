@@ -4,10 +4,12 @@ CI for Indiekit’s published examples: [example-config] and the [Eleventy], [Hu
 [Jekyll] starters. It is not a template; don’t clone it to start a site.
 
 Each week, and on every push here, the workflow checks out one of those repositories,
-installs it and publishes through it. On a scheduled or dispatched run the install is
-`npm install`, which resolves the target’s own `^1.0.0-beta` ranges from the registry, so
-a bad release of a published package fails here. A push or pull request uses `npm ci`
-against the target’s lockfile instead.
+installs it and publishes through it. On a scheduled or dispatched run the target’s
+`package-lock.json` is deleted before `npm install`, so its `^1.0.0-beta` ranges are
+resolved fresh from the registry; the run then prints `npm ls --depth=0`, which is the list
+of versions it proved. (With a lockfile present, `npm install` keeps the pinned versions.)
+A push or pull request keeps the lockfile and uses `npm ci`, so a change here is tested
+against versions that do not move.
 
 ## What it checks
 
@@ -20,9 +22,16 @@ The target is read, not configured: its `indiekit.config.js` says which content 
 uses (a GitHub store is redirected to an in-memory stub, so no repository is written to),
 and its `package.json` says whether it has `build` and `serve` scripts.
 
-A skip means the target does not declare what the check needs: no syndicator, no site
-build. Deleting needs a database, so without `MONGO_URL` that check is skipped; the
-workflow always sets it.
+A skip is one of two kinds, and only the first is benign:
+
+- The target does not have what the check needs: no syndicator, no `build` script, so no
+  site to fetch.
+- This repository has a gap: a post type Indiekit advertises that `post-types` has no
+  recipe for, or one whose `post.path` is in the store root, which the file-system
+  observer cannot watch. These can hide an upstream change, so read the skip reasons.
+
+Deleting needs a database, so without `MONGO_URL` that check is skipped; the workflow
+always sets it.
 
 Tallies from local runs:
 
@@ -64,7 +73,12 @@ export GITHUB_USER=example-user GITHUB_REPO=example-repo GITHUB_BRANCH=main \
 If the target generates a site, its own `build` and `serve` scripts are used as they are,
 so Hugo and Jekyll need `hugo` and Ruby installed locally.
 
-`npm test` runs this repository’s own unit tests, which is a different thing.
+`npm test` runs this repository’s own unit tests and is a local check only:
+`test/unit/target.mjs` and `test/unit/indiekit.mjs` read sibling checkouts at
+`/home/rmdes/indiekit/` (`indiekit-eleventy-starter`, `indiekit-hugo-starter`,
+`indiekit-jekyll-starter`, `example-config`; `indiekit.mjs` also needs `example-config`
+with its dependencies installed). The workflow runs only `npm run test:portable`
+(`test/unit/assert.mjs` and `test/unit/store.mjs`), once, in its own job.
 
 [example-config]: https://github.com/getindiekit/example-config
 [Eleventy]: https://github.com/getindiekit/eleventy-starter

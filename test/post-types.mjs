@@ -294,6 +294,10 @@ posts. Stopping rather than touching an instance we do not own.`;
     published.push([type, location, recipe]);
   }
 
+  if (!fatal && published.length === 0) {
+    fatal = `q=config advertised ${advertised.length} post types and not one was published.`;
+  }
+
   if (!fatal) {
     // The uploaded image itself must be served: the photo post links to it.
     if (advertised.includes("photo")) {

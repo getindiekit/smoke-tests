@@ -72,14 +72,25 @@ jobs:
 
       - run: npm ci
 
-      # `npm ci` installs exactly what the target's lockfile pins, so a
-      # scheduled run using it would re-test the same versions for ever. A
-      # scheduled or dispatched run resolves the `^1.0.0-beta` ranges instead —
-      # what a new clone actually gets — so a change in a published package
-      # shows up here.
+      # Dependencies are resolved from the registry only on a scheduled or
+      # dispatched run: the target's lockfile is deleted first, because
+      # `npm install` with a lockfile present keeps the pinned versions and
+      # would re-test the same ones for ever. A push or pull request keeps the
+      # lockfile (`npm ci`), so a change here is tested against something that
+      # does not move.
       - name: Install the target's dependencies
         working-directory: target
-        run: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'npm install --no-audit' || 'npm ci' }}
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            rm -f package-lock.json && npm install --no-audit
+          else
+            npm ci
+          fi
+
+      # So that a green run states which versions it proved.
+      - name: Resolved versions
+        working-directory: target
+        run: npm ls --depth=0 || true
 
       # The suite starts and stops Indiekit and the site server itself, so
       # there is nothing to background across steps and no instance for it to
@@ -87,5 +98,16 @@ jobs:
       - run: npm run smoke
       - run: npm run post-types
 
-      - name: Unit tests
-        run: npm test
+  # What does not vary with the target runs once. `test/unit/target.mjs` and
+  # `test/unit/indiekit.mjs` need sibling checkouts of the targets, so they
+  # are a local check (`npm test`), not run here.
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run test:portable
