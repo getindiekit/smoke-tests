@@ -5,8 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import process from "node:process";
 import { test } from "node:test";
-
-const WORKSPACE = "/home/rmdes/indiekit";
+import { checkout } from "../support/checkout.mjs";
 
 /** Import lib/target.mjs with TARGET_DIR set, and report what it says. */
 const describeTarget = (dir) =>
@@ -44,14 +43,14 @@ const describeTarget = (dir) =>
   );
 
 test("a starter declares a file-system store and builds a site", () => {
-  const eleventy = describeTarget(`${WORKSPACE}/indiekit-eleventy-starter`);
+  const eleventy = describeTarget(checkout("eleventy-starter"));
   assert.equal(eleventy.store, "file-system");
   assert.equal(eleventy.build, true);
   assert.equal(eleventy.serve, true);
 });
 
 test("example-config declares a GitHub store and builds no site", () => {
-  const example = describeTarget(`${WORKSPACE}/example-config`);
+  const example = describeTarget(checkout("example-config"));
   assert.equal(example.store, "github");
   assert.equal(example.build, false);
   assert.equal(example.serve, false);
@@ -59,7 +58,7 @@ test("example-config declares a GitHub store and builds no site", () => {
 
 test("every starter declares the same store and the same scripts", () => {
   for (const name of ["eleventy", "hugo", "jekyll"]) {
-    const target = describeTarget(`${WORKSPACE}/indiekit-${name}-starter`);
+    const target = describeTarget(checkout(`${name}-starter`));
     assert.equal(target.store, "file-system", name);
     assert.equal(target.build, true, name);
   }
@@ -74,19 +73,16 @@ test("a target without a package.json says which directory it looked in", () => 
 });
 
 test("the store directory is the one the target configures, resolved", () => {
-  const eleventy = describeTarget(`${WORKSPACE}/indiekit-eleventy-starter`);
+  const eleventy = describeTarget(checkout("eleventy-starter"));
   // The starter declares `"@indiekit/store-file-system": { directory: "./content" }`.
-  assert.equal(
-    eleventy.storeDir,
-    `${WORKSPACE}/indiekit-eleventy-starter/content`,
-  );
+  assert.equal(eleventy.storeDir, `${checkout("eleventy-starter")}/content`);
 });
 
 /* The jekyll starter's own hand-written guard watched exactly these six
  * folders. Deriving them from the config must reproduce that list — if it
  * does, the derivation is right for the hardest target. */
 test("the watched directories derive the list the jekyll guard hardcoded", () => {
-  const root = `${WORKSPACE}/indiekit-jekyll-starter`;
+  const root = checkout("jekyll-starter");
   const jekyll = describeTarget(root);
 
   assert.deepEqual(
@@ -100,7 +96,7 @@ test("the watched directories derive the list the jekyll guard hardcoded", () =>
 /* hugo declares `directory: "./"`, so the store root IS the repository root.
  * The watched set must still be the content folders, or node_modules is in it. */
 test("a store rooted at the repository root still watches only content folders", () => {
-  const root = `${WORKSPACE}/indiekit-hugo-starter`;
+  const root = checkout("hugo-starter");
   const hugo = describeTarget(root);
 
   assert.equal(hugo.storeDir, root);
@@ -115,7 +111,7 @@ test("a store rooted at the repository root still watches only content folders",
 });
 
 test("a target that declares no post types of its own says so", () => {
-  const example = describeTarget(`${WORKSPACE}/example-config`);
+  const example = describeTarget(checkout("example-config"));
   // It inherits preset-jekyll's post types, and `post.path` is not in q=config,
   // so no file-system location is derivable. It uses store-github, so nothing
   // calls this in anger — but it must say so rather than watch nothing.
@@ -123,7 +119,7 @@ test("a target that declares no post types of its own says so", () => {
 });
 
 test("the eleventy starter watches collection folders under its content store", () => {
-  const root = `${WORKSPACE}/indiekit-eleventy-starter`;
+  const root = checkout("eleventy-starter");
   const { watched } = describeTarget(root);
 
   assert.deepEqual(

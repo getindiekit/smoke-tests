@@ -7,8 +7,7 @@ import process from "node:process";
 import { test } from "node:test";
 
 import { CREDENTIALS, childEnv, waitForReady } from "../../lib/indiekit.mjs";
-
-const WORKSPACE = "/home/rmdes/indiekit";
+import { checkout } from "../support/checkout.mjs";
 
 const handedOut = new Set();
 
@@ -84,7 +83,7 @@ const postTypes = `
 
 test("a file-system target starts and advertises its post types", async () => {
   const { types } = inChild(
-    `${WORKSPACE}/indiekit-eleventy-starter`,
+    checkout("eleventy-starter"),
     await freePort(),
     await freePort(),
     postTypes,
@@ -98,7 +97,7 @@ test("a file-system target starts and advertises its post types", async () => {
 
 test("a GitHub target starts against the stub and advertises its post types", async () => {
   const { types, targets } = inChild(
-    `${WORKSPACE}/example-config`,
+    checkout("example-config"),
     await freePort(),
     await freePort(),
     postTypes,
@@ -109,7 +108,7 @@ test("a GitHub target starts against the stub and advertises its post types", as
 
 test("a publish through the server lands in the store observer", async () => {
   const { paths, location } = inChild(
-    `${WORKSPACE}/example-config`,
+    checkout("example-config"),
     await freePort(),
     await freePort(),
     `const response = await kit.micropub({ h: "entry", content: "smoke landed" });
@@ -129,13 +128,7 @@ test("it refuses to start when its port is taken", async () => {
   try {
     const { port } = taken.address();
     assert.throws(
-      () =>
-        inChild(
-          `${WORKSPACE}/indiekit-eleventy-starter`,
-          port,
-          port + 1,
-          "return {};",
-        ),
+      () => inChild(checkout("eleventy-starter"), port, port + 1, "return {};"),
       (error) => /Port \d+ is in use/.test(error.stderr),
     );
   } finally {
@@ -145,7 +138,7 @@ test("it refuses to start when its port is taken", async () => {
 
 test("it refuses to start when Indiekit and the stub share a port", () => {
   assert.throws(
-    () => inChild(`${WORKSPACE}/example-config`, 3399, 3399, "return {};"),
+    () => inChild(checkout("example-config"), 3399, 3399, "return {};"),
     (error) => /both given port 3399/.test(error.stderr),
   );
 });
@@ -214,7 +207,7 @@ test("a dead server fails at once rather than at the timeout", async () => {
 });
 
 test("every credential an installed syndicator declares is blanked", () => {
-  const scope = `${WORKSPACE}/example-config/node_modules/@indiekit`;
+  const scope = `${checkout("example-config")}/node_modules/@indiekit`;
   const declared = readdirSync(scope)
     .filter((name) => name.startsWith("syndicator-"))
     .flatMap((name) => {
