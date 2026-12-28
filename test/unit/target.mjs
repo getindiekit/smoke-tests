@@ -65,11 +65,29 @@ test("every starter declares the same store and the same scripts", () => {
 });
 
 test("a target without a package.json says which directory it looked in", () => {
-  assert.throws(
-    () => describeTarget("/home/rmdes/indiekit/indiekit-quickstart"),
-    // The child's stderr is the error message, so match the whole sentence.
-    /Error: No package\.json in \/home\/rmdes\/indiekit\/indiekit-quickstart\. Is TARGET_DIR right\?/,
+  // A config but no manifest: `describeTarget` reads the config first, so a
+  // bare directory would fail on the missing config instead.
+  const dir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "smoke-target-")),
   );
+  try {
+    fs.writeFileSync(
+      path.join(dir, "indiekit.config.js"),
+      `export default ${JSON.stringify({
+        plugins: ["@indiekit/store-file-system"],
+        "@indiekit/store-file-system": { directory: "./" },
+      })};`,
+    );
+    assert.throws(
+      () => describeTarget(dir),
+      // The child's stderr is the error message, so match the whole sentence.
+      new RegExp(
+        `Error: No package\\.json in ${dir.replaceAll("/", "\\/")}\\. Is TARGET_DIR right\\?`,
+      ),
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the store directory is the one the target configures, resolved", () => {
