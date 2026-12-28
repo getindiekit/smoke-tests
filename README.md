@@ -78,7 +78,8 @@ so Hugo and Jekyll need `hugo` and Ruby installed locally.
 `/home/rmdes/indiekit/` (`indiekit-eleventy-starter`, `indiekit-hugo-starter`,
 `indiekit-jekyll-starter`, `example-config`; `indiekit.mjs` also needs `example-config`
 with its dependencies installed). The workflow runs only `npm run test:portable`
-(`test/unit/assert.mjs` and `test/unit/store.mjs`), once, in its own job.
+(`test/unit/assert.mjs` and `test/unit/store.mjs`), once, in its own job. Not yet covered by any test: that `stop()` is safe to call twice, which
+is what keeps a double teardown harmless.
 
 [example-config]: https://github.com/getindiekit/example-config
 [Eleventy]: https://github.com/getindiekit/eleventy-starter

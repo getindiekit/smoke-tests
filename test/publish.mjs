@@ -9,6 +9,7 @@ import {
   loadTargetEnv,
   runScript,
   spawnScript,
+  stopGroup,
   storeDirectory,
   storeKind,
   targetConfig,
@@ -61,7 +62,7 @@ const stopEverything = async () => {
   // server is already gone, which is fine and stays silent; anything else is
   // a kill that genuinely failed, and is reported.
   try {
-    if (siteServer?.pid) process.kill(-siteServer.pid);
+    if (siteServer?.pid) await stopGroup(siteServer.pid);
   } catch (error) {
     if (error.code !== "ESRCH") {
       console.error(`could not stop the site server: ${error.message}`);

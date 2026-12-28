@@ -10,6 +10,7 @@ import {
   loadTargetEnv,
   runScript,
   spawnScript,
+  stopGroup,
   storeDirectory,
   storeKind,
   targetConfig,
@@ -68,7 +69,7 @@ const stopEverything = async () => {
   // The group kill must never stop kit.stop() from running. ESRCH means the
   // server is already gone and stays silent; anything else is reported.
   try {
-    if (siteServer?.pid) process.kill(-siteServer.pid);
+    if (siteServer?.pid) await stopGroup(siteServer.pid);
   } catch (error) {
     if (error.code !== "ESRCH") {
       console.error(`could not stop the site server: ${error.message}`);

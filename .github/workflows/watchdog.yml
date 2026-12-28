@@ -10,6 +10,9 @@ on:
     - cron: "0 6 * * 1"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   watchdog:
     runs-on: ubuntu-latest
@@ -42,6 +45,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Works because the targets are public: the default token cannot reach a
+      # private repository in the same organisation.
       - name: Check out ${{ matrix.target }}
         uses: actions/checkout@v7
         with:
@@ -53,14 +58,14 @@ jobs:
           node-version: 24
 
       - name: Set up Ruby
-        if: matrix.target == 'jekyll-starter'
+        if: hashFiles('target/Gemfile') != ''
         uses: ruby/setup-ruby@v1
         with:
           working-directory: target
           bundler-cache: true
 
       - name: Set up Hugo
-        if: matrix.target == 'hugo-starter'
+        if: hashFiles('target/hugo.toml', 'target/config.toml') != ''
         uses: peaceiris/actions-hugo@v3
         with:
           hugo-version: latest
